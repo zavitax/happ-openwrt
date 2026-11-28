@@ -5,8 +5,8 @@ STOP=10
 
 start_service() {
 	[ -x /usr/bin/hpwnr ] || {
-		logger -t happ-proxy "hpwnr is missing; run install-hpwnr.sh first"
-		return 1
+		logger -t happ-proxy "hpwnr is missing; install the helper before starting the proxy"
+		return 0
 	}
 	[ -s /etc/machine-id ] || {
 		logger -t happ-proxy "/etc/machine-id is missing or empty"

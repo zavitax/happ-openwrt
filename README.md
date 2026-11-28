@@ -2,7 +2,7 @@
 
 A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links or ordinary HTTPS subscription URLs, then give proxy managers stable subscription URLs.
 
-Target: **OpenWrt, Linux aarch64** (including the supplied Linux 6.12.112 system). Also builds for x86_64. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
+Target: **OpenWrt on ARM64, x86-64, and ARMv7**. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
 
 ## How it works
 
@@ -35,17 +35,40 @@ HAPP links / HTTPS URLs               HWID
 
 ## Install on the router
 
-Download `happ-openwrt-linux-arm64.tar.gz` from this private repository's [Releases](https://github.com/zavitax/happ-openwrt/releases) page. Development builds are also available under **Actions → Build and test**. GitHub authentication is needed; download on your workstation and copy the bundle to the router.
+Download the matching bundle from [Releases](https://github.com/zavitax/happ-openwrt/releases), or use a build under **Actions → OpenWrt packages**. The repository is private; download the bundle on your workstation and copy it to the router. Each bundle contains the daemon package, the LuCI package, and their SHA-256 checksums.
+
+| OpenWrt series | Package format | Check package architecture with |
+| --- | --- | --- |
+| 25.12 | `.apk` | `apk --print-arch` |
+| 24.10 | `.ipk` | `opkg print-architecture` |
+
+| Architecture | SDK target / example |
+| --- | --- |
+| `aarch64_cortex-a53` | MediaTek Filogic, including the Cudy TR3000 |
+| `aarch64_cortex-a72` | Raspberry Pi 4 |
+| `aarch64_generic` | Rockchip ARM64 |
+| `x86_64` | x86-64 routers and VMs |
+| `arm_cortex-a7_neon-vfpv4` | Qualcomm IPQ40xx |
+
+Extract the archive into an empty directory and run `sha256sum -c SHA256SUMS.txt` there before installing. Back up `/etc/config/happ` first if migrating from the old tarball installer.
 
 ```sh
-tar -xzf happ-openwrt-linux-arm64.tar.gz
-cd happ-openwrt-linux-arm64
-sh install.sh
+# OpenWrt 25.12
+apk add --allow-untrusted ./happ-proxy-*.apk ./luci-app-happ-proxy-*.apk
+
+# OpenWrt 24.10 (instead)
+opkg update
+opkg install ./happ-proxy_*.ipk ./luci-app-happ-proxy_*.ipk
 ```
 
-The installer supports `apk` and `opkg`, installs LuCI/runtime dependencies, downloads **hpwnr v1.0.3 full** for the router's architecture, verifies its pinned upstream SHA-256 checksum, installs the service, initializes machine ID if absent, and starts it. It preserves an existing `/etc/config/happ`.
+The APKs are not signed by the OpenWrt project; `--allow-untrusted` is scoped to the local install command. For a fresh install, run the following once before using the service. If you already have a working `/usr/bin/hpwnr`, skip the download.
 
-The installer is the supported initial deployment path. It copies files directly rather than registering an IPK/APK; the package recipes below are available for SDK-based deployment.
+```sh
+/usr/share/happ-proxy/install-hpwnr
+/etc/init.d/happ-proxy restart
+```
+
+This installs the full **hpwnr v1.0.3** from its upstream release and verifies a pinned SHA-256. The native packages do not redistribute the helper or download it automatically during installation.
 
 Open **Services → HAPP Subscriptions**, add an entry, open **Edit** to enter its encrypted HAPP link or `https://` source URL, then **Save & Apply**. **Subscription links** displays raw, URI and sing-box endpoints for localhost and each LAN listening address. “Refresh” queues a fetch and status updates automatically.
 
@@ -176,19 +199,22 @@ go run ./cmd/happ-proxy ctl -config config.local.json status
 
 Keep real subscriptions in the ignored `config.local.json` or `temp/` directory.
 
-## OpenWrt SDK packages
+## Build and publish OpenWrt packages
 
-The `openwrt/hpwnr`, `openwrt/happ-proxy` and `openwrt/luci-app-happ-proxy` recipes support an SDK with the packages/golang and LuCI feeds installed. Keep the repository's layout intact when linking it into the SDK:
+The **OpenWrt packages** workflow tests the service and builds both package formats for all supported architectures. Branch and pull-request builds upload CI artifacts. An exact numeric `vMAJOR.MINOR.PATCH` tag builds packages with that version and publishes a GitHub Release only after all builds and tests pass. For example:
 
 ```sh
-ln -s /path/to/happ-openwrt/openwrt sdk/package/happ-openwrt
-cd sdk
-make menuconfig
-make package/happ-openwrt/happ-proxy/compile V=s
-make package/happ-openwrt/luci-app-happ-proxy/compile V=s
+git tag v1.2.3
+git push origin v1.2.3
 ```
 
-The SDK package depends on the included `hpwnr` package, which downloads the pinned upstream aarch64/x86_64 binary with a fixed SHA-256. Use the **full** hpwnr build, not lite (lite has no subscription HTTP/body-decryption support).
+To build locally on x86-64 Linux with Go and the [OpenWrt SDK prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), run:
+
+```sh
+HAPP_VERSION=1.2.3 sh scripts/build-packages.sh 25.12.6 mediatek/filogic aarch64_cortex-a53 apk
+```
+
+The script verifies the matching official SDK against OpenWrt's published checksum and writes native packages under `dist/`. It can reuse a local SDK archive via `SDK_CACHE_DIR`. The old unpack-and-run installer is available in earlier releases; prefer native packages on supported systems.
 
 ## Project layout
 

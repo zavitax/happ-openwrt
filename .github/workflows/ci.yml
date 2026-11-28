@@ -1,7 +1,6 @@
 name: Build and test
 on:
-  push:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -11,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.26.x'
           cache: false
@@ -28,7 +27,7 @@ jobs:
       - run: sh scripts/build-release.sh amd64
       - run: HPWNR_ARCH=x86_64 sh scripts/install-hpwnr.sh "$RUNNER_TEMP/hpwnr"
       - run: python3 scripts/smoke-test.py --daemon dist/happ-openwrt-linux-amd64/root/usr/bin/happ-proxy --hpwnr "$RUNNER_TEMP/hpwnr"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: happ-openwrt-bundles
           path: dist/*.tar.gz

@@ -11,7 +11,11 @@ case "${HPWNR_ARCH:-$(uname -m)}" in
 		ASSET=hpwnr-linux-x86_64
 		HASH=57e448bf9d2a3e6db09378943770f85006b0efb41ef7581e14f17e4eaf331486
 		;;
-	*) echo "Supported targets: aarch64 and x86_64" >&2; exit 1 ;;
+	armv7l|armv7)
+		ASSET=hpwnr-linux-armv7
+		HASH=eef71dba3c74396d38e778bc2df6a5216e25d25fc5ebe13ad129b59e965dc1c3
+		;;
+	*) echo "Supported targets: aarch64, x86_64 and ARMv7 with hardware floating point" >&2; exit 1 ;;
 esac
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/happ-hpwnr.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM

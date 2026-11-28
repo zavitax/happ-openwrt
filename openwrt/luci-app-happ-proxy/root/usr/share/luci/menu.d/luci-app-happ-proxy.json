@@ -1,0 +1,14 @@
+{
+  "admin/services/happ-proxy": {
+    "title": "HAPP Subscriptions",
+    "order": 65,
+    "action": {
+      "type": "view",
+      "path": "happ-proxy/overview"
+    },
+    "depends": {
+      "acl": ["luci-app-happ-proxy"],
+      "uci": { "happ": true }
+    }
+  }
+}

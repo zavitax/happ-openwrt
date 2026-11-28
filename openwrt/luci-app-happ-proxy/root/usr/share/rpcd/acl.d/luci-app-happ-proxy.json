@@ -1,0 +1,13 @@
+{
+  "luci-app-happ-proxy": {
+    "description": "Manage HAPP subscription proxy",
+    "read": {
+      "ubus": { "happ-proxy": ["status"] },
+      "uci": ["happ"]
+    },
+    "write": {
+      "ubus": { "happ-proxy": ["control", "refresh"] },
+      "uci": ["happ"]
+    }
+  }
+}

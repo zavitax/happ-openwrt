@@ -1,0 +1,8 @@
+#!/bin/sh
+umask 077
+if [ ! -e /etc/machine-id ]; then
+	cat /proc/sys/kernel/random/uuid > /etc/machine-id || exit 1
+fi
+chmod 600 /etc/config/happ
+/etc/init.d/happ-proxy enable
+exit 0

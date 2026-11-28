@@ -1,0 +1,12 @@
+config settings 'main'
+	option port '8089'
+	option user_agent 'Happ/4.8.3'
+	option ttl_seconds '3600'
+	option timeout_seconds '60'
+
+# Add encrypted links using Services > HAPP Subscriptions in LuCI.
+# Each named subscription becomes http://127.0.0.1:8089/sub/<section-name>.
+# config subscription 'provider1'
+#	option name 'Provider 1'
+#	option enabled '1'
+#	option url 'happ://crypt4/...'

@@ -1,0 +1,34 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l cmd internal)"
+      - run: node --check openwrt/luci-app-happ-proxy/htdocs/luci-static/resources/view/happ-proxy/overview.js
+      - run: |
+          for f in scripts/*.sh openwrt/happ-proxy/files/etc/init.d/* openwrt/happ-proxy/files/etc/uci-defaults/* openwrt/happ-proxy/files/usr/libexec/rpcd/*; do
+            sh -n "$f"
+          done
+      - run: sh scripts/build-release.sh arm64
+      - run: sh scripts/build-release.sh amd64
+      - run: HPWNR_ARCH=x86_64 sh scripts/install-hpwnr.sh "$RUNNER_TEMP/hpwnr"
+      - run: python3 scripts/smoke-test.py --daemon dist/happ-openwrt-linux-amd64/root/usr/bin/happ-proxy --hpwnr "$RUNNER_TEMP/hpwnr"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: happ-openwrt-bundles
+          path: dist/*.tar.gz

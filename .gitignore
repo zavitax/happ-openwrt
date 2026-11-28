@@ -1,0 +1,6 @@
+/dist/
+/temp/
+*.exe
+*.test
+/config.local.json
+/.cache/

@@ -1,0 +1,45 @@
+#!/bin/sh
+# rpcd exec plugin: LuCI authentication/ACLs guard these operations.
+case "$1" in
+	list)
+		echo '{"status":{},"control":{"action":"String"},"refresh":{"id":"String"}}'
+		;;
+	call)
+		case "$2" in
+			status)
+				. /usr/share/libubox/jshn.sh
+				json_load "$(/usr/bin/happ-proxy ctl status)"
+				boot=0
+				/etc/init.d/happ-proxy enabled && boot=1
+				helper=0
+				[ -x /usr/bin/hpwnr ] && helper=1
+				json_add_boolean boot_enabled "$boot"
+				json_add_boolean helper_installed "$helper"
+				json_dump
+				;;
+			control)
+				read -r input
+				action="$(printf '%s' "$input" | jsonfilter -e '@.action')"
+				case "$action" in
+					start|stop|restart|enable|disable)
+						if /etc/init.d/happ-proxy "$action" >/dev/null 2>&1; then
+							echo '{"ok":true}'
+						else
+							echo '{"error":"service action failed; check logread -e happ-proxy"}'
+						fi
+						;;
+					*) echo '{"error":"invalid service action"}' ;;
+				esac
+				;;
+			refresh)
+				read -r input
+				id="$(printf '%s' "$input" | jsonfilter -e '@.id')"
+				case "$id" in
+					''|*[!a-zA-Z0-9_-]*) echo '{"error":"invalid subscription id"}' ;;
+					*) /usr/bin/happ-proxy ctl refresh "$id" ;;
+				esac
+				;;
+			*) echo '{"error":"unknown method"}' ;;
+		esac
+		;;
+esac

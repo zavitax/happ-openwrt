@@ -19,7 +19,12 @@ jobs:
     outputs:
       package_version: ${{ steps.version.outputs.package_version }}
       publish: ${{ steps.version.outputs.publish }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      bundle_count: ${{ steps.matrix.outputs.bundle_count }}
     steps:
+      - uses: actions/checkout@v6
+      - id: matrix
+        run: python3 scripts/package-matrix.py >> "$GITHUB_OUTPUT"
       - id: version
         shell: bash
         run: |
@@ -38,20 +43,11 @@ jobs:
 
   package:
     needs: version
-    name: ${{ matrix.openwrt.version }} / ${{ matrix.device.arch }}
+    name: ${{ matrix.version }} / ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:
-        openwrt:
-          - {version: '25.12.6', format: apk}
-          - {version: '24.10.8', format: ipk}
-        device:
-          - {target: mediatek/filogic, arch: aarch64_cortex-a53}
-          - {target: bcm27xx/bcm2711, arch: aarch64_cortex-a72}
-          - {target: rockchip/armv8, arch: aarch64_generic}
-          - {target: x86/64, arch: x86_64}
-          - {target: ipq40xx/generic, arch: arm_cortex-a7_neon-vfpv4}
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -65,17 +61,26 @@ jobs:
       - name: Build native packages
         env:
           HAPP_VERSION: ${{ needs.version.outputs.package_version }}
-          OPENWRT_VERSION: ${{ matrix.openwrt.version }}
-          PACKAGE_FORMAT: ${{ matrix.openwrt.format }}
-          OPENWRT_TARGET: ${{ matrix.device.target }}
-          PACKAGE_ARCH: ${{ matrix.device.arch }}
+          OPENWRT_VERSION: ${{ matrix.version }}
+          PACKAGE_FORMAT: ${{ matrix.format }}
+          OPENWRT_TARGET: ${{ matrix.target }}
+          PACKAGE_ARCH: ${{ matrix.arch }}
         run: |
+          case "$PACKAGE_FORMAT:$PACKAGE_ARCH" in
+            apk:arm_xscale|apk:arm_cortex-a9_vfpv3-d16|apk:riscv64_generic)
+              sudo apt-get install -y qemu-user
+              export HAPP_ARCH_SMOKE=1
+              ;;
+            apk:i386_pentium4)
+              export HAPP_ARCH_SMOKE=1
+              ;;
+          esac
           sh scripts/build-packages.sh "$OPENWRT_VERSION" "$OPENWRT_TARGET" "$PACKAGE_ARCH" "$PACKAGE_FORMAT"
           bundle="happ-openwrt-v${HAPP_VERSION}-openwrt-${OPENWRT_VERSION}-${PACKAGE_ARCH}"
           tar -czf "dist/$bundle.tar.gz" -C "dist/openwrt-$OPENWRT_VERSION-$PACKAGE_ARCH-$HAPP_VERSION" .
       - uses: actions/upload-artifact@v6
         with:
-          name: openwrt-${{ matrix.openwrt.version }}-${{ matrix.device.arch }}
+          name: openwrt-${{ matrix.version }}-${{ matrix.arch }}
           path: dist/*.tar.gz
           if-no-files-found: error
 
@@ -96,10 +101,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          EXPECTED_BUNDLES: ${{ needs.version.outputs.bundle_count }}
         run: |
           shopt -s nullglob
           bundles=(happ-openwrt-"$GITHUB_REF_NAME"-openwrt-*.tar.gz)
-          [[ ${#bundles[@]} -eq 10 ]]
+          [[ ${#bundles[@]} -eq "$EXPECTED_BUNDLES" ]]
           sha256sum "${bundles[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" "${bundles[@]}" SHA256SUMS.txt \
             --verify-tag --draft --generate-notes --title "$GITHUB_REF_NAME"

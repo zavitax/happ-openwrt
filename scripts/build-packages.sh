@@ -62,5 +62,14 @@ for package in happ-proxy luci-app-happ-proxy; do
 	[ -f "$src" ] || { echo "SDK did not produce $filename" >&2; exit 1; }
 	cp "$src" "$out/"
 done
+if [ "${HAPP_ARCH_SMOKE:-0}" = 1 ]; then
+	daemon="$(find staging_dir/target-* -path '*/usr/bin/happ-proxy' -type f)"
+	[ -x "$daemon" ] || { echo "Could not find the staged daemon" >&2; exit 1; }
+	sysroot=
+	case "$arch" in
+		riscv64_*) sysroot="$(find "$PWD"/staging_dir/toolchain-* -path '*/lib/ld-musl-riscv64.so.1' -print | sed 's|/lib/ld-musl-riscv64\.so\.1$||')" ;;
+	esac
+	sh "$HAPP_SOURCE_DIR/scripts/smoke-test-architecture.sh" "$arch" "$PWD/$daemon" "$sysroot"
+fi
 ( cd "$out" && sha256sum *."$extension" > SHA256SUMS.txt )
 echo "Packages: $out"

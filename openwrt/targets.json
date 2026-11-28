@@ -1,0 +1,19 @@
+{
+  "releases": {
+    "25.12.6": "apk",
+    "24.10.8": "ipk"
+  },
+  "targets": [
+    { "target": "mediatek/filogic", "arch": "aarch64_cortex-a53" },
+    { "target": "bcm27xx/bcm2711", "arch": "aarch64_cortex-a72" },
+    { "target": "bcm27xx/bcm2712", "arch": "aarch64_cortex-a76" },
+    { "target": "rockchip/armv8", "arch": "aarch64_generic" },
+    { "target": "x86/64", "arch": "x86_64" },
+    { "target": "x86/generic", "arch": "i386_pentium4" },
+    { "target": "ipq40xx/generic", "arch": "arm_cortex-a7_neon-vfpv4" },
+    { "target": "ipq806x/generic", "arch": "arm_cortex-a15_neon-vfpv4" },
+    { "target": "mvebu/cortexa9", "arch": "arm_cortex-a9_vfpv3-d16" },
+    { "target": "kirkwood/generic", "arch": "arm_xscale" },
+    { "target": "starfive/generic", "arch": { "25.12.6": "riscv64_generic", "24.10.8": "riscv64_riscv64" } }
+  ]
+}

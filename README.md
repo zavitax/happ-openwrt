@@ -2,7 +2,7 @@
 
 A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links or ordinary HTTPS subscription URLs, then give proxy managers stable subscription URLs.
 
-Target: **OpenWrt on ARM64, x86-64, and ARMv7**. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
+Target: **OpenWrt on ARM64, ARMv7, ARMv5, 64-bit and 32-bit x86, and RISC-V 64**. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
 
 ## How it works
 
@@ -46,9 +46,17 @@ Download the matching bundle from [Releases](https://github.com/zavitax/happ-ope
 | --- | --- |
 | `aarch64_cortex-a53` | MediaTek Filogic, including the Cudy TR3000 |
 | `aarch64_cortex-a72` | Raspberry Pi 4 |
+| `aarch64_cortex-a76` | Raspberry Pi 5 |
 | `aarch64_generic` | Rockchip ARM64 |
 | `x86_64` | x86-64 routers and VMs |
+| `i386_pentium4` | 32-bit x86 with SSE2 |
 | `arm_cortex-a7_neon-vfpv4` | Qualcomm IPQ40xx |
+| `arm_cortex-a15_neon-vfpv4` | Qualcomm IPQ806x |
+| `arm_cortex-a9_vfpv3-d16` | Marvell Armada 38x |
+| `arm_xscale` | Marvell Kirkwood (ARMv5 soft-float); check free flash and RAM |
+| `riscv64_riscv64` (24.10), `riscv64_generic` (25.12) | StarFive VisionFive 2 |
+
+MIPS, MIPSEL and ARMv6 are not currently packaged: upstream does not publish a full `hpwnr` build for them.
 
 Extract the archive into an empty directory and run `sha256sum -c SHA256SUMS.txt` there before installing. Back up `/etc/config/happ` first if migrating from the old tarball installer.
 
@@ -214,7 +222,9 @@ To build locally on x86-64 Linux with Go and the [OpenWrt SDK prerequisites](htt
 HAPP_VERSION=1.2.3 sh scripts/build-packages.sh 25.12.6 mediatek/filogic aarch64_cortex-a53 apk
 ```
 
-The script verifies the matching official SDK against OpenWrt's published checksum and writes native packages under `dist/`. It can reuse a local SDK archive via `SDK_CACHE_DIR`. The old unpack-and-run installer is available in earlier releases; prefer native packages on supported systems.
+The script verifies the matching official SDK against OpenWrt's published checksum and writes native packages under `dist/`. It can reuse a local SDK archive via `SDK_CACHE_DIR`. The target list lives in `openwrt/targets.json`. CI also runs the daemon and helper end to end on 32-bit x86, and under QEMU for Cortex-A9, ARMv5 and RISC-V. The RISC-V helper uses OpenWrt's musl loader and `libgcc`.
+
+The old unpack-and-run installer is available in earlier releases; prefer native packages on supported systems.
 
 ## Project layout
 

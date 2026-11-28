@@ -13,14 +13,15 @@ import (
 )
 
 type Config struct {
-	Port           int            `json:"port"`
-	HPWNR          string         `json:"hpwnr"`
-	MachineIDFile  string         `json:"machine_id_file"`
-	CacheDir       string         `json:"cache_dir"`
-	TTLSeconds     int            `json:"ttl_seconds"`
-	TimeoutSeconds int            `json:"timeout_seconds"`
-	UserAgent      string         `json:"user_agent"`
-	Subscriptions  []Subscription `json:"subscriptions"`
+	Port             int            `json:"port"`
+	HPWNR            string         `json:"hpwnr"`
+	MachineIDFile    string         `json:"machine_id_file"`
+	CacheDir         string         `json:"cache_dir"`
+	TTLSeconds       int            `json:"ttl_seconds"`
+	TimeoutSeconds   int            `json:"timeout_seconds"`
+	UserAgent        string         `json:"user_agent"`
+	ListenInterfaces []string       `json:"listen_interfaces,omitempty"`
+	Subscriptions    []Subscription `json:"subscriptions"`
 }
 
 type Subscription struct {
@@ -86,6 +87,11 @@ func (c *Config) Validate() error {
 	if strings.ContainsAny(c.UserAgent, "\r\n") {
 		return errors.New("invalid User-Agent")
 	}
+	for _, name := range c.ListenInterfaces {
+		if name == "" || len(name) > 64 || strings.ContainsAny(name, "/\x00\r\n\t ") {
+			return errors.New("invalid listen interface name")
+		}
+	}
 	ids := map[string]bool{}
 	for i := range c.Subscriptions {
 		s := &c.Subscriptions[i]
@@ -105,6 +111,39 @@ func (c *Config) Validate() error {
 }
 
 func (c Config) Address() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)) }
+
+// Bind concrete addresses so a WAN interface is never included accidentally.
+// OpenWrt reloads the service when network interface addresses change.
+func (c Config) ListenerAddresses() []string {
+	addresses := []string{c.Address()}
+	seen := map[string]bool{c.Address(): true}
+	for _, name := range c.ListenInterfaces {
+		iface, err := net.InterfaceByName(name)
+		if err != nil || iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ip, _, err := net.ParseCIDR(addr.String())
+			if err != nil || ip.IsUnspecified() || ip.IsMulticast() {
+				continue
+			}
+			host := ip.String()
+			if ip.To4() == nil && ip.IsLinkLocalUnicast() {
+				host += "%" + name
+			}
+			binding := net.JoinHostPort(host, strconv.Itoa(c.Port))
+			if !seen[binding] {
+				addresses = append(addresses, binding)
+				seen[binding] = true
+			}
+		}
+	}
+	return addresses
+}
 
 func ReadHWID(path string) (string, error) {
 	data, err := os.ReadFile(path)

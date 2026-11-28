@@ -99,7 +99,9 @@ func setup(t *testing.T) (*Server, *fakeRunner, Config) {
 }
 func request(s *Server, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8089"+path, nil))
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8089"+path, nil)
+	r.RemoteAddr = "127.0.0.1:12345"
+	s.ServeHTTP(w, r)
 	return w
 }
 
@@ -300,3 +302,45 @@ func TestRealSubprocessContractAndErrorRedaction(t *testing.T) {
 }
 
 var _ http.Handler = (*Server)(nil)
+
+func TestLANAccessAndLocalControl(t *testing.T) {
+	s, _, _ := setup(t)
+	// Model addresses resolved from a LAN interface, including an IPv6 address.
+	s.bindings = append(s.bindings, "192.168.1.1:8089", "[fd00::1]:8089", "[fe80::1%br-lan]:8089")
+	for _, address := range s.bindings {
+		s.allowedHosts[hostPart(address)] = true
+	}
+	for _, address := range []string{"192.168.1.1:8089", "[fd00::1]:8089"} {
+		r := httptest.NewRequest("GET", "http://"+address+"/sub/fixture", nil)
+		r.RemoteAddr = "192.168.1.20:12345"
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != 200 || w.Body.String() != realJSON {
+			t.Fatalf("LAN request failed: %d", w.Code)
+		}
+	}
+	for _, path := range []string{"/status", "/refresh?id=fixture"} {
+		for _, host := range []string{"192.168.1.1:8089", "127.0.0.1:8089"} {
+			r := httptest.NewRequest("POST", "http://"+host+path, nil)
+			r.RemoteAddr = "192.168.1.20:12345" // A forged localhost Host must not grant access.
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+			if w.Code != 403 {
+				t.Fatal("LAN client could access control endpoint")
+			}
+		}
+	}
+	if request(s, "/status").Code != 200 {
+		t.Fatal("localhost control stopped working")
+	}
+	urls := s.subscriptionURLs("fixture")
+	if len(urls) != 3 || strings.Contains(strings.Join(urls, ""), "fe80") {
+		t.Fatalf("unusable URLs advertised: %v", urls)
+	}
+	r := httptest.NewRequest("GET", "http://192.168.1.10:8089/healthz", nil)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatal("unconfigured WAN Host accepted")
+	}
+}

@@ -6,10 +6,10 @@ HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 [ -x "$HERE/root/usr/bin/happ-proxy" ] || { echo "Extract a release bundle first." >&2; exit 1; }
 
 if command -v apk >/dev/null 2>&1; then
-	apk add ca-bundle ucode ucode-mod-uci rpcd jsonfilter jshn luci curl
+	apk add ca-bundle ucode ucode-mod-uci ucode-mod-ubus rpcd jsonfilter jshn luci curl
 elif command -v opkg >/dev/null 2>&1; then
 	opkg update
-	opkg install ca-bundle ucode ucode-mod-uci rpcd jsonfilter jshn luci curl
+	opkg install ca-bundle ucode ucode-mod-uci ucode-mod-ubus rpcd jsonfilter jshn luci curl
 else
 	echo "No OpenWrt package manager found." >&2
 	exit 1

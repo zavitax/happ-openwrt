@@ -1,5 +1,6 @@
 config settings 'main'
 	option port '8089'
+	option listen_lan '1'
 	option user_agent 'Happ/4.8.3'
 	option ttl_seconds '3600'
 	option timeout_seconds '60'

@@ -1,6 +1,6 @@
 # HAPP subscriptions for OpenWrt
 
-A loopback HTTP subscription proxy and LuCI application. Store encrypted HAPP links once, then give a router-side proxy manager stable localhost subscription URLs.
+A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links once, then give proxy managers stable subscription URLs.
 
 Target: **OpenWrt, Linux aarch64** (including the supplied Linux 6.12.112 system). Also builds for x86_64. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
 
@@ -21,7 +21,7 @@ encrypted subscription URLs           HWID
 ```
 
 - **[hpwnr](https://github.com/Omegaplexx/hpwnr)** handles HAPP URL cryptography, HTTP fetching, encrypted response bodies and optional conversion. No HAPP cryptography or embedded keys are reimplemented here.
-- **LuCI → Services → HAPP Subscriptions** manages the service, boot startup, encrypted URLs, refreshes and matching localhost URLs.
+- **LuCI → Services → HAPP Subscriptions** manages the service, boot startup, encrypted URLs, refreshes and matching localhost/LAN URLs. Long encrypted links are edited in the Edit dialog. The table shows a width-limited URL preview with ellipsis; **Show URLs** opens the full selectable endpoints.
 - **UCI file:** `/etc/config/happ`, mode `0600`. Each subscription has a stable section ID and optional User-Agent override.
 - **HWID:** trimmed contents of `/etc/machine-id`. Installation creates it **only if it does not exist**, using:
 
@@ -47,9 +47,9 @@ The installer supports `apk` and `opkg`, installs LuCI/runtime dependencies, dow
 
 The installer is the supported initial deployment path. It copies files directly rather than registering an IPK/APK; the package recipes below are available for SDK-based deployment.
 
-Open **Services → HAPP Subscriptions**, add an encrypted link, then **Save & Apply**. Raw, URI and sing-box URLs are displayed for each entry. “Refresh” queues a fetch and status updates automatically.
+Open **Services → HAPP Subscriptions**, add an entry, open **Edit** to enter its encrypted link, then **Save & Apply**. **Show URLs** displays raw, URI and sing-box endpoints for each listening address. “Refresh” queues a fetch and status updates automatically.
 
-## Local endpoints
+## Subscription endpoints
 
 | URL | Response |
 | --- | --- |
@@ -60,15 +60,18 @@ Open **Services → HAPP Subscriptions**, add an encrypted link, then **Save & A
 | `/status` | Cache status, node occurrence counts, current HWID |
 | `POST /refresh?id=<id>` | Queue an immediate refresh; errors appear in status |
 
-The service binds **127.0.0.1 only**. A localhost URL entered into your desktop browser addresses your desktop, so use the URL in a client on the router. LuCI uses authenticated `rpcd` calls to show status and manage the service.
+By default on OpenWrt, the service binds **127.0.0.1 plus every IPv4/IPv6 address on the networks in the `lan` firewall zone**. It binds specific addresses, not `0.0.0.0` or `::`, so WAN addresses are excluded. The `lan_interfaces` UCI list optionally overrides logical interface selection. Set `listen_lan` to `0` for localhost only. Interface events and network/firewall configuration changes reload the listeners.
 
-No CORS headers are enabled; non-local Host/Origin values are rejected. The localhost API is intended for trusted processes on the router.
+For example, a LAN client can use `http://192.168.1.1:8089/sub/provider1`, while a router-side client can use `http://127.0.0.1:8089/sub/provider1`. IPv6 URLs use brackets, e.g. `http://[fd00::1]:8089/sub/provider1`. Link-local IPv6 addresses are bound but omitted from the displayed URL list because their interface zone is client-specific.
+
+Subscription and health endpoints are available on LAN. **`/status` and `/refresh` remain localhost-only**, checking the connecting peer as well as Host. LuCI uses authenticated `rpcd` calls for these operations. No CORS headers are enabled; Host/Origin values must match a listening address. LAN subscription URLs are intended for trusted LAN clients.
 
 ### Example configuration
 
 ```uci
 config settings 'main'
     option port '8089'
+    option listen_lan '1'
     option user_agent 'Happ/4.8.3'
     option ttl_seconds '3600'
     option timeout_seconds '60'
@@ -146,6 +149,7 @@ Development outside OpenWrt accepts a JSON configuration:
 ```json
 {
   "port": 8089,
+  "listen_interfaces": [],
   "hpwnr": "/path/to/hpwnr",
   "machine_id_file": "/path/to/test-machine-id",
   "cache_dir": "/path/to/cache",

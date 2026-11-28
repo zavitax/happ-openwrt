@@ -14,9 +14,9 @@ function notice(error) {
 	ui.addNotification(null, E('p', {}, String(error.message || error)), 'error');
 }
 
-function endpoint(id, format) {
+function endpoint(id, format, address) {
 	var port = uci.get('happ', 'main', 'port') || '8089';
-	return 'http://127.0.0.1:' + port + '/sub/' + encodeURIComponent(id) +
+	return 'http://' + (address || '127.0.0.1:' + port) + '/sub/' + encodeURIComponent(id) +
 		(format && format !== 'raw' ? '?format=' + format : '');
 }
 
@@ -24,7 +24,7 @@ function copyField(value) {
 	// A selectable field also works on LuCI over HTTP, without Clipboard API support.
 	return E('input', {
 		'type': 'text', 'readonly': true, 'value': value,
-		'style': 'width:100%;font-family:monospace',
+		'style': 'width:100%;min-width:0;box-sizing:border-box;font-family:monospace',
 		'click': function(ev) { ev.target.select(); }
 	});
 }
@@ -38,14 +38,38 @@ return view.extend({
 		var statusBox = E('div', { 'class': 'cbi-section' });
 		var refreshTable = E('div', { 'class': 'cbi-section' });
 		var runningAction = false;
+		var listenAddresses = data[1].listen_addresses || ['127.0.0.1:' + (uci.get('happ', 'main', 'port') || '8089')];
+
+		function showURLs(id) {
+			var groups = listenAddresses.filter(function(address) {
+				return address.indexOf('%') < 0;
+			}).map(function(address) {
+				return E('div', { 'style': 'min-width:0;margin-bottom:1em' }, [
+					E('h4', { 'style': 'overflow-wrap:anywhere' }, address)
+				].concat(['raw', 'uri', 'singbox'].map(function(format) {
+					return E('div', { 'style': 'min-width:0;margin-bottom:.5em' }, [
+						E('small', {}, format), copyField(endpoint(id, format, address))
+					]);
+				})));
+			});
+			ui.showModal(_('Subscription URLs'), [
+				E('p', {}, _('Select a field to copy its URL. Localhost URLs are for router-side clients; LAN URLs are for other LAN devices.')),
+				E('div', { 'style': 'max-height:65vh;overflow:auto;min-width:0' }, groups),
+				E('div', { 'class': 'right' }, E('button', {
+					'class': 'cbi-button', 'click': ui.hideModal
+				}, _('Close')))
+			]);
+		}
 
 		function renderStatus(s) {
+			if (Array.isArray(s.listen_addresses)) listenAddresses = s.listen_addresses;
 			statusBox.replaceChildren(
 				E('h3', {}, _('Subscription proxy')),
 				E('p', {}, s.running ? _('Running') : _('Stopped')),
 				E('p', {}, _('Start at boot: ') + (s.boot_enabled ? _('enabled') : _('disabled'))),
 				E('p', {}, _('HWID from /etc/machine-id: ') + (s.hwid || _('unavailable'))),
-				E('p', {}, s.helper_installed ? _('hpwnr installed') : _('hpwnr is missing'))
+				E('p', {}, s.helper_installed ? _('hpwnr installed') : _('hpwnr is missing')),
+				E('p', { 'style': 'overflow-wrap:anywhere' }, _('Listening addresses: ') + listenAddresses.join(', '))
 			);
 			var buttons = E('div', { 'class': 'cbi-page-actions' });
 			['start', 'stop', 'restart', s.boot_enabled ? 'disable' : 'enable'].forEach(function(action) {
@@ -75,7 +99,7 @@ return view.extend({
 					E('td', { 'class': 'td' }, sub.refreshing ? _('Refreshing…') :
 						sub.cached ? String(sub.nodes) + ' / ' + sub.format : _('Not fetched')),
 					E('td', { 'class': 'td' }, sub.cached ? new Date(sub.fetched_at).toLocaleString() : '—'),
-					E('td', { 'class': 'td' }, sub.last_error || ''),
+					E('td', { 'class': 'td', 'style': 'max-width:25em;overflow-wrap:anywhere' }, sub.last_error || ''),
 					E('td', { 'class': 'td' }, E('button', {
 						'class': 'cbi-button cbi-button-action',
 						'disabled': !!sub.refreshing,
@@ -104,12 +128,20 @@ return view.extend({
 		}
 
 		var m = new form.Map('happ', _('HAPP subscriptions'),
-			_('Encrypted links are stored in /etc/config/happ. Localhost URLs are for clients running on the router. Raw preserves the provider configuration; converted formats may omit unsupported options.'));
+			_('Encrypted links are stored in /etc/config/happ. Use Edit to change a link and Show URLs to copy localhost or LAN URLs. Raw preserves the provider configuration; converted formats may omit unsupported options.'));
 		var s = m.section(form.NamedSection, 'main', 'settings', _('Service settings'));
 		var o = s.option(form.Value, 'port', _('Local HTTP port'));
 		o.datatype = 'range(1024,65535)';
 		o.default = '8089';
 		o.rmempty = false;
+		o = s.option(form.Flag, 'listen_lan', _('Listen on LAN addresses'));
+		o.default = '1';
+		o.rmempty = false;
+		o = s.option(form.DynamicList, 'lan_interfaces', _('LAN interfaces'));
+		o.description = _('Optional logical network interfaces. Leave empty to use every network in the LAN firewall zone.');
+		o.datatype = 'uciname';
+		o.placeholder = 'lan';
+		o.depends('listen_lan', '1');
 		o = s.option(form.Value, 'user_agent', _('User-Agent'));
 		o.default = 'Happ/4.8.3';
 		o.rmempty = false;
@@ -134,6 +166,7 @@ return view.extend({
 		o.rmempty = false;
 		o = s.option(form.Value, 'url', _('Encrypted HAPP URL'));
 		o.password = true;
+		o.modalonly = true;
 		o.rmempty = false;
 		o.validate = function(section, value) {
 			return /^happ:\/\/crypt(?:[2-5])?\/\S+$/.test((value || '').trim()) ||
@@ -142,14 +175,24 @@ return view.extend({
 		o = s.option(form.Value, 'user_agent', _('User-Agent override'));
 		o.modalonly = true;
 		o.placeholder = _('Use service default');
-		o = s.option(form.DummyValue, '_local_urls', _('Local subscription URLs'));
+		o = s.option(form.DummyValue, '_local_urls', _('Subscription URLs'));
+		o.modalonly = false;
 		o.rawhtml = true;
 		o.renderWidget = function(section) {
-			return E('div', {}, ['raw', 'uri', 'singbox'].map(function(format) {
-				return E('div', { 'style': 'margin-bottom:.4em' }, [
-					E('small', {}, format), copyField(endpoint(section, format))
-				]);
-			}));
+			var address = listenAddresses.filter(function(value) {
+				return value.indexOf('127.') !== 0 && value.indexOf('[::1]') !== 0 && value.indexOf('%') < 0;
+			})[0] || listenAddresses[0];
+			var preview = endpoint(section, 'raw', address);
+			return E('div', { 'style': 'min-width:0;max-width:22rem' }, [
+				E('span', {
+					'style': 'display:block;width:20rem;max-width:30vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:monospace;margin-bottom:.4em',
+					'title': preview
+				}, preview),
+				E('button', {
+					'type': 'button', 'class': 'cbi-button cbi-button-action',
+					'click': function() { showURLs(section); }
+				}, _('Show URLs'))
+			]);
 		};
 
 		return m.render().then(function(formNode) {

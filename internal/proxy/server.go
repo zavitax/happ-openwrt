@@ -35,12 +35,14 @@ type entry struct {
 }
 
 type Server struct {
-	config  Config
-	hwid    string
-	runner  Runner
-	entries map[string]*entry
-	slots   chan struct{}
-	ctx     context.Context
+	config       Config
+	hwid         string
+	runner       Runner
+	entries      map[string]*entry
+	slots        chan struct{}
+	ctx          context.Context
+	bindings     []string
+	allowedHosts map[string]bool
 }
 
 func New(ctx context.Context, cfg Config, runner Runner) (*Server, error) {
@@ -55,6 +57,11 @@ func New(ctx context.Context, cfg Config, runner Runner) (*Server, error) {
 		return nil, errors.New("cannot create cache directory")
 	}
 	s := &Server{config: cfg, hwid: hwid, runner: runner, entries: map[string]*entry{}, slots: make(chan struct{}, 2), ctx: ctx}
+	s.bindings = cfg.ListenerAddresses()
+	s.allowedHosts = map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
+	for _, binding := range s.bindings {
+		s.allowedHosts[hostPart(binding)] = true
+	}
 	for _, sub := range cfg.Subscriptions {
 		if !sub.Enabled {
 			continue
@@ -75,6 +82,20 @@ func New(ctx context.Context, cfg Config, runner Runner) (*Server, error) {
 }
 
 func (s *Server) cachePath(id string) string { return filepath.Join(s.config.CacheDir, id+".json") }
+
+func (s *Server) ListenAddresses() []string { return append([]string(nil), s.bindings...) }
+
+func (s *Server) subscriptionURLs(id string) []string {
+	var urls []string
+	for _, binding := range s.bindings {
+		// Link-local interface zones belong to the client, not the router.
+		// Advertise usable IPv4/ULA/global URLs; still listen on link-local IPs.
+		if !strings.Contains(binding, "%") {
+			urls = append(urls, "http://"+binding+"/sub/"+id)
+		}
+	}
+	return urls
+}
 
 func (s *Server) refreshLocked(e *entry, force bool) error {
 	now := time.Now()
@@ -151,27 +172,45 @@ func (s *Server) RunRefreshLoop() {
 	}
 }
 
-func localHost(hostport string) bool {
+func hostPart(hostport string) string {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		host = h
 	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	return strings.ToLower(host)
+}
+
+func localHost(hostport string) bool {
+	host := hostPart(hostport)
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func loopbackPeer(remote string) bool {
+	ip := net.ParseIP(hostPart(remote))
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !localHost(r.Host) {
-		http.Error(w, "localhost requests only", http.StatusForbidden)
+	if !s.allowedHosts[hostPart(r.Host)] {
+		http.Error(w, "request Host must match a listening address", http.StatusForbidden)
 		return
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
 		u, err := url.Parse(origin)
-		if err != nil || !localHost(u.Host) {
+		if err != nil || !s.allowedHosts[hostPart(u.Host)] {
 			http.Error(w, "cross-origin request denied", http.StatusForbidden)
 			return
 		}
+	}
+	if (r.URL.Path == "/status" || r.URL.Path == "/refresh") && (!loopbackPeer(r.RemoteAddr) || !localHost(r.Host)) {
+		http.Error(w, "service control is available on localhost only", http.StatusForbidden)
+		return
 	}
 	switch {
 	case r.URL.Path == "/healthz" && r.Method == "GET":
@@ -217,18 +256,20 @@ func (s *Server) status(w http.ResponseWriter) {
 		if !e.mu.TryLock() {
 			list = append(list, map[string]interface{}{
 				"id": sub.ID, "name": sub.Name, "refreshing": true,
-				"url": "http://" + s.config.Address() + "/sub/" + sub.ID,
+				"url":  "http://" + s.config.Address() + "/sub/" + sub.ID,
+				"urls": s.subscriptionURLs(sub.ID),
 			})
 			continue
 		}
 		list = append(list, map[string]interface{}{
 			"id": sub.ID, "name": sub.Name, "url": "http://" + s.config.Address() + "/sub/" + sub.ID,
+			"urls":       s.subscriptionURLs(sub.ID),
 			"fetched_at": e.cache.FetchedAt, "last_attempt": e.lastAttempt, "last_error": e.lastError,
 			"cached": len(e.cache.Raw) > 0, "format": e.info.Format, "nodes": e.info.Nodes,
 		})
 		e.mu.Unlock()
 	}
-	writeJSON(w, map[string]interface{}{"running": true, "hwid": s.hwid, "port": s.config.Port, "subscriptions": list})
+	writeJSON(w, map[string]interface{}{"running": true, "hwid": s.hwid, "port": s.config.Port, "listen_addresses": s.bindings, "subscriptions": list})
 }
 
 func (s *Server) subscription(w http.ResponseWriter, r *http.Request) {

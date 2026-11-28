@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -34,6 +35,26 @@ type Subscription struct {
 
 var validID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 var encryptedLink = regexp.MustCompile(`^happ://crypt(?:[2-5])?/\S+$`)
+
+func validSubscriptionURL(value string) bool {
+	if encryptedLink.MatchString(value) {
+		return true
+	}
+	if strings.ContainsAny(value, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.Opaque != "" {
+		return false
+	}
+	if u.Port() != "" {
+		port, err := strconv.Atoi(u.Port())
+		if err != nil || port < 1 || port > 65535 {
+			return false
+		}
+	}
+	return true
+}
 
 func LoadConfig(path string) (Config, error) {
 	var data []byte
@@ -100,8 +121,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("invalid or duplicate subscription ID at position %d", i+1)
 		}
 		ids[s.ID] = true
-		if s.Enabled && !encryptedLink.MatchString(s.URL) {
-			return fmt.Errorf("subscription %s needs an encrypted happ://crypt URL", s.ID)
+		if s.Enabled && !validSubscriptionURL(s.URL) {
+			return fmt.Errorf("subscription %s needs an encrypted happ://crypt URL or a valid https:// URL", s.ID)
 		}
 		if strings.ContainsAny(s.UserAgent, "\r\n") {
 			return errors.New("invalid subscription User-Agent")

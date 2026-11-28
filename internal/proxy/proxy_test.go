@@ -243,9 +243,33 @@ func TestReadHWIDAndConfiguration(t *testing.T) {
 		t.Fatal("path traversal ID accepted")
 	}
 	cfg.Subscriptions[0].ID = "fixture"
-	cfg.Subscriptions[0].URL = "https://unencrypted.example"
+	cfg.Subscriptions[0].URL = "http://unencrypted.example"
 	if cfg.Validate() == nil {
-		t.Fatal("unencrypted subscription accepted")
+		t.Fatal("non-HTTPS source accepted")
+	}
+}
+
+func TestSubscriptionSourceURLs(t *testing.T) {
+	for _, value := range []string{
+		"happ://crypt4/opaque", "happ://crypt5/opaque",
+		"https://provider.example/sub/token",
+		"https://provider.example:8443/sub?key=key02&format=json",
+		"https://[2001:db8::1]/sub", "HTTPS://provider.example/sub",
+	} {
+		cfg := Config{Subscriptions: []Subscription{{ID: "fixture", URL: value, Enabled: true}}}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("valid source rejected %q: %v", value, err)
+		}
+	}
+	for _, value := range []string{
+		"", "https://", "https:///missing-host", "http://provider.example/sub",
+		"file:///etc/passwd", "https://provider.example:99999/sub",
+		"https://provider.example/sub\ninjected", "https://provider.example/has space",
+	} {
+		cfg := Config{Subscriptions: []Subscription{{ID: "fixture", URL: value, Enabled: true}}}
+		if cfg.Validate() == nil {
+			t.Errorf("invalid source accepted %q", value)
+		}
 	}
 }
 
@@ -282,20 +306,23 @@ func TestRealSubprocessContractAndErrorRedaction(t *testing.T) {
 	argsFile := filepath.Join(t.TempDir(), "args.json")
 	t.Setenv("HAPP_TEST_ARGS", argsFile)
 	h := HPWNR{Path: os.Args[0]}
-	sub := Subscription{URL: `happ://crypt4/shell;&literal`, UserAgent: "Happ/custom"}
-	data, err := h.Fetch(context.Background(), sub, "test-hwid", "Happ/default")
-	if err != nil || string(data) != realJSON {
-		t.Fatalf("helper failed: %v", err)
-	}
-	var args []string
-	raw, _ := os.ReadFile(argsFile)
-	json.Unmarshal(raw, &args)
-	want := []string{sub.URL, "fetch", "ua", "Happ/custom", "hwid", "test-hwid", "raw", "stdout"}
-	if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("wrong helper arguments: %v", args)
+	sub := Subscription{UserAgent: "Happ/custom"}
+	for _, source := range []string{`happ://crypt4/shell;&literal`, "https://provider.example/sub?token=fixture&format=json"} {
+		sub.URL = source
+		data, err := h.Fetch(context.Background(), sub, "test-hwid", "Happ/default")
+		if err != nil || string(data) != realJSON {
+			t.Fatalf("helper failed: %v", err)
+		}
+		var args []string
+		raw, _ := os.ReadFile(argsFile)
+		json.Unmarshal(raw, &args)
+		want := []string{sub.URL, "fetch", "ua", "Happ/custom", "hwid", "test-hwid", "raw", "stdout"}
+		if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
+			t.Fatalf("wrong helper arguments: %v", args)
+		}
 	}
 	t.Setenv("HAPP_TEST_FAIL", "1")
-	_, err = h.Fetch(context.Background(), sub, "test-hwid", "Happ/default")
+	_, err := h.Fetch(context.Background(), sub, "test-hwid", "Happ/default")
 	if err == nil || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "private.example") {
 		t.Fatal("helper stderr leaked")
 	}

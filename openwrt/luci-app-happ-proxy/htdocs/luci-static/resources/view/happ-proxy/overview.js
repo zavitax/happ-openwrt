@@ -41,24 +41,38 @@ return view.extend({
 		var listenAddresses = data[1].listen_addresses || ['127.0.0.1:' + (uci.get('happ', 'main', 'port') || '8089')];
 
 		function showURLs(id) {
-			var groups = listenAddresses.filter(function(address) {
-				return address.indexOf('%') < 0;
+			var addresses = ['127.0.0.1:' + (uci.get('happ', 'main', 'port') || '8089')].concat(listenAddresses);
+			var groups = addresses.filter(function(address, index, values) {
+				return address.indexOf('%') < 0 && values.indexOf(address) === index;
 			}).map(function(address) {
 				return E('div', { 'style': 'min-width:0;margin-bottom:1em' }, [
-					E('h4', { 'style': 'overflow-wrap:anywhere' }, address)
-				].concat(['raw', 'uri', 'singbox'].map(function(format) {
+					E('h4', { 'style': 'overflow-wrap:anywhere' },
+						(address.indexOf('127.') === 0 ? _('Localhost — ') : _('LAN — ')) + address)
+				].concat(['singbox', 'raw', 'uri'].map(function(format) {
 					return E('div', { 'style': 'min-width:0;margin-bottom:.5em' }, [
-						E('small', {}, format), copyField(endpoint(id, format, address))
+						E('small', {}, format === 'singbox' ? _('sing-box configuration') :
+							format === 'raw' ? _('Raw provider configuration') : _('Share links')),
+						copyField(endpoint(id, format, address))
 					]);
 				})));
 			});
-			ui.showModal(_('Subscription URLs'), [
+			// A separate dialog preserves any unsaved fields in LuCI's Edit modal.
+			var dialog = E('dialog', {
+				'class': 'happ-subscription-links',
+				'aria-label': _('Subscription links'),
+				'style': 'width:min(54rem,calc(100vw - 2rem));max-height:85vh;overflow:auto;box-sizing:border-box;padding:1.25rem;border:1px solid #888;border-radius:.5rem;font:inherit'
+			}, [
+				E('h3', {}, _('Subscription links')),
 				E('p', {}, _('Select a field to copy its URL. Localhost URLs are for router-side clients; LAN URLs are for other LAN devices.')),
 				E('div', { 'style': 'max-height:65vh;overflow:auto;min-width:0' }, groups),
 				E('div', { 'class': 'right' }, E('button', {
-					'class': 'cbi-button', 'click': ui.hideModal
+					'type': 'button', 'class': 'cbi-button', 'click': function() { dialog.close(); }
 				}, _('Close')))
 			]);
+			dialog.addEventListener('close', function() { dialog.remove(); });
+			dialog.addEventListener('keydown', function(ev) { ev.stopPropagation(); });
+			document.body.appendChild(dialog);
+			dialog.showModal();
 		}
 
 		function renderStatus(s) {
@@ -128,7 +142,7 @@ return view.extend({
 		}
 
 		var m = new form.Map('happ', _('HAPP subscriptions'),
-			_('Encrypted links are stored in /etc/config/happ. Use Edit to change a link and Show URLs to copy localhost or LAN URLs. Raw preserves the provider configuration; converted formats may omit unsupported options.'));
+			_('Source URLs are stored in /etc/config/happ. Use Edit to enter an encrypted HAPP link or an HTTPS subscription URL. Subscription links opens the localhost and LAN addresses. Raw preserves the provider configuration; converted formats may omit unsupported options.'));
 		var s = m.section(form.NamedSection, 'main', 'settings', _('Service settings'));
 		var o = s.option(form.Value, 'port', _('Local HTTP port'));
 		o.datatype = 'range(1024,65535)';
@@ -154,7 +168,7 @@ return view.extend({
 		o.default = '60';
 		o.rmempty = false;
 
-		s = m.section(form.GridSection, 'subscription', _('Encrypted subscriptions'));
+		s = m.section(form.GridSection, 'subscription', _('Subscriptions'));
 		s.anonymous = true;
 		s.addremove = true;
 		s.sortable = true;
@@ -164,19 +178,24 @@ return view.extend({
 		o.rmempty = false;
 		o = s.option(form.Value, 'name', _('Name'));
 		o.rmempty = false;
-		o = s.option(form.Value, 'url', _('Encrypted HAPP URL'));
+		o = s.option(form.Value, 'url', _('Source subscription URL'));
+		o.description = _('Encrypted happ://crypt… link or ordinary https:// subscription URL.');
 		o.password = true;
 		o.modalonly = true;
 		o.rmempty = false;
 		o.validate = function(section, value) {
-			return /^happ:\/\/crypt(?:[2-5])?\/\S+$/.test((value || '').trim()) ||
-				_('Enter a happ://crypt/, crypt2/, crypt3/, crypt4/ or crypt5/ URL.');
+			value = (value || '').trim();
+			if (/^happ:\/\/crypt(?:[2-5])?\/\S+$/.test(value)) return true;
+			try {
+				var parsed = new URL(value);
+				if (/^https:\/\//i.test(value) && parsed.protocol === 'https:' && parsed.hostname && !/\s/.test(value) && parsed.port !== '0') return true;
+			} catch (e) {}
+			return _('Enter an encrypted happ://crypt… link or a valid https:// subscription URL.');
 		};
 		o = s.option(form.Value, 'user_agent', _('User-Agent override'));
 		o.modalonly = true;
 		o.placeholder = _('Use service default');
-		o = s.option(form.DummyValue, '_local_urls', _('Subscription URLs'));
-		o.modalonly = false;
+		o = s.option(form.DummyValue, '_local_urls', _('Subscription links'));
 		o.rawhtml = true;
 		o.renderWidget = function(section) {
 			var address = listenAddresses.filter(function(value) {
@@ -191,7 +210,7 @@ return view.extend({
 				E('button', {
 					'type': 'button', 'class': 'cbi-button cbi-button-action',
 					'click': function() { showURLs(section); }
-				}, _('Show URLs'))
+				}, _('Subscription links'))
 			]);
 		};
 

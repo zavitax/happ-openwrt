@@ -1,6 +1,6 @@
 # HAPP subscriptions for OpenWrt
 
-A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links once, then give proxy managers stable subscription URLs.
+A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links or ordinary HTTPS subscription URLs, then give proxy managers stable subscription URLs.
 
 Target: **OpenWrt, Linux aarch64** (including the supplied Linux 6.12.112 system). Also builds for x86_64. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
 
@@ -8,7 +8,7 @@ Target: **OpenWrt, Linux aarch64** (including the supplied Linux 6.12.112 system
 
 ```text
 /etc/config/happ                  /etc/machine-id
-encrypted subscription URLs           HWID
+HAPP links / HTTPS URLs               HWID
           \                            /
            happ-proxy → hpwnr → provider
                         decrypt + fetch
@@ -21,7 +21,7 @@ encrypted subscription URLs           HWID
 ```
 
 - **[hpwnr](https://github.com/Omegaplexx/hpwnr)** handles HAPP URL cryptography, HTTP fetching, encrypted response bodies and optional conversion. No HAPP cryptography or embedded keys are reimplemented here.
-- **LuCI → Services → HAPP Subscriptions** manages the service, boot startup, encrypted URLs, refreshes and matching localhost/LAN URLs. Long encrypted links are edited in the Edit dialog. The table shows a width-limited URL preview with ellipsis; **Show URLs** opens the full selectable endpoints.
+- **LuCI → Services → HAPP Subscriptions** manages the service, boot startup, source URLs, refreshes and matching localhost/LAN URLs. Source URLs are edited in the Edit dialog. The table shows a width-limited URL preview with ellipsis. **Subscription links**, available in both the table and Edit, opens a separate popup containing the full localhost and LAN endpoints without discarding unsaved edits.
 - **UCI file:** `/etc/config/happ`, mode `0600`. Each subscription has a stable section ID and optional User-Agent override.
 - **HWID:** trimmed contents of `/etc/machine-id`. Installation creates it **only if it does not exist**, using:
 
@@ -30,8 +30,8 @@ encrypted subscription URLs           HWID
   ```
 
   An existing file is preserved. An empty/invalid existing file is reported as an error. Provider registration and device limits still determine whether that identifier is accepted.
-- **Cache:** `/var/cache/happ-proxy`, normally RAM-backed on OpenWrt. A failed fetch or dummy “App not supported” response preserves the last successful response. Cached credentials are stored with restrictive permissions. Rebooting a typical OpenWrt router clears this RAM cache; the encrypted source URLs and machine ID persist.
-- No decrypted source URL is written by this service. hpwnr receives the encrypted URL as an argument; privileged process inspection can see arguments.
+- **Cache:** `/var/cache/happ-proxy`, normally RAM-backed on OpenWrt. A failed fetch or dummy “App not supported” response preserves the last successful response. Cached credentials are stored with restrictive permissions. Rebooting a typical OpenWrt router clears this RAM cache; the source URLs and machine ID persist.
+- Encrypted inputs are stored as encrypted links; HTTPS inputs are stored as provided. No additional decrypted source URL file is written. hpwnr receives the source URL as an argument; privileged process inspection can see arguments.
 
 ## Install on the router
 
@@ -47,7 +47,7 @@ The installer supports `apk` and `opkg`, installs LuCI/runtime dependencies, dow
 
 The installer is the supported initial deployment path. It copies files directly rather than registering an IPK/APK; the package recipes below are available for SDK-based deployment.
 
-Open **Services → HAPP Subscriptions**, add an entry, open **Edit** to enter its encrypted link, then **Save & Apply**. **Show URLs** displays raw, URI and sing-box endpoints for each listening address. “Refresh” queues a fetch and status updates automatically.
+Open **Services → HAPP Subscriptions**, add an entry, open **Edit** to enter its encrypted HAPP link or `https://` source URL, then **Save & Apply**. **Subscription links** displays raw, URI and sing-box endpoints for localhost and each LAN listening address. “Refresh” queues a fetch and status updates automatically.
 
 ## Subscription endpoints
 
@@ -83,6 +83,8 @@ config subscription 'provider1'
 ```
 
 Its URL is `http://127.0.0.1:8089/sub/provider1`. UI-created sections use UCI-generated IDs such as `cfg...`, displayed in their URLs. Rename the display name freely; deleting/recreating a section changes its URL.
+
+The source `url` may also be an ordinary HTTPS subscription, for example `https://provider.example/sub/token`. It uses the same User-Agent, HWID, fetching and conversion pipeline.
 
 After CLI edits:
 

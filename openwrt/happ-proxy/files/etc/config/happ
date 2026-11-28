@@ -5,7 +5,7 @@ config settings 'main'
 	option ttl_seconds '3600'
 	option timeout_seconds '60'
 
-# Add encrypted links using Services > HAPP Subscriptions in LuCI.
+# Add encrypted HAPP links or HTTPS URLs using Services > HAPP Subscriptions.
 # Each named subscription becomes http://127.0.0.1:8089/sub/<section-name>.
 # config subscription 'provider1'
 #	option name 'Provider 1'

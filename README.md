@@ -6,7 +6,7 @@ This project is a **subscription adapter**, not a VPN client or provider. It doe
 
 ## Quick start
 
-1. [Install the daemon and LuCI packages](#install-on-the-router) for your router and run the supplied `hpwnr` installer once.
+1. [Install the daemon and LuCI packages](#install-on-the-router), then [install the `hpwnr` helper](#install-the-helper).
 2. Open **LuCI → Services → HAPP Subscriptions**. Click **Add**, give the entry a name, and paste the provider URL into **Source subscription URL**. Turn on **Enabled**, then **Save & Apply**.
 3. Check **Subscription status** for a successful fetch. **Refresh** queues a new fetch; the status updates when it finishes.
 4. Click **Subscription links** beside the entry. Copy the **Localhost** URL if the consuming client runs on this router, or the **LAN** URL for a client on another trusted LAN device.
@@ -34,10 +34,13 @@ Check your router's OpenWrt version and package architecture, then download the 
 | `arm_cortex-a7_neon-vfpv4` | Qualcomm IPQ40xx |
 | `arm_cortex-a15_neon-vfpv4` | Qualcomm IPQ806x |
 | `arm_cortex-a9_vfpv3-d16` | Marvell Armada 38x |
+| `arm_arm1176jzf-s_vfp` | Raspberry Pi 1 / original Pi Zero (ARMv6) |
 | `arm_xscale` | Marvell Kirkwood (ARMv5 soft-float); check free flash and RAM |
+| `mips_24kc` | Atheros ath79 (big-endian MIPS32r2, soft-float) |
+| `mipsel_24kc` | MediaTek MT7621 (little-endian MIPS32r2, soft-float) |
 | `riscv64_riscv64` (24.10), `riscv64_generic` (25.12) | StarFive VisionFive 2 |
 
-MIPS, MIPSEL, and ARMv6 aren't in the package matrix. The upstream full ARMv5 helper passed our tests on an emulated ARMv6 CPU, but there is not yet an ARMv6 package. MIPS and MIPSEL still need separately built and tested full helpers.
+Match the exact package architecture, not just the CPU family. Check free space on `/overlay` before installing on older devices.
 
 Copy the `.tar.gz` to the router and extract it into an empty directory. For example, when installing a release tagged `v1.2.3` on a Cudy TR3000 running OpenWrt 25.12:
 
@@ -59,14 +62,40 @@ opkg update
 opkg install ./happ-proxy_*.ipk ./luci-app-happ-proxy_*.ipk
 ```
 
-The APKs are not signed by the OpenWrt project; `--allow-untrusted` is scoped to the local install command. For a fresh install, run the following once before using the service. If you already have a working `/usr/bin/hpwnr`, skip the download.
+The APKs are not signed by the OpenWrt project; `--allow-untrusted` is scoped to the local install command.
+
+### Install the helper
+
+If `/usr/bin/hpwnr` already contains a working **full** build, skip installing it. For ARM, x86, and RISC-V, use the supplied installer:
 
 ```sh
 /usr/share/happ-proxy/install-hpwnr
 /etc/init.d/happ-proxy restart
 ```
 
-This installs the full **hpwnr v1.0.3** from its upstream release and verifies a pinned SHA-256. The native packages do not redistribute the helper or download it automatically during installation.
+This installs the full **hpwnr v1.0.3** from its upstream release and verifies a pinned SHA-256. ARMv6 uses the upstream static ARMv5 binary, tested on an emulated ARM1176. The packages do not redistribute the helper or download it automatically.
+
+**MIPS and MIPSEL:** The upstream release has no binary for these targets. Build the full helper on an x86-64 Linux workstation, not on the router. Install Go and the [OpenWrt SDK prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), then run the following in this repository:
+
+```sh
+rustup toolchain install nightly-2026-11-12 --profile minimal --component rust-src
+
+# OpenWrt 25.12, big-endian MIPS (ath79)
+HAPP_HELPER_OUTPUT="$PWD/dist/hpwnr-mips_24kc" \
+  sh scripts/build-packages.sh 25.12.6 ath79/generic mips_24kc apk
+
+# OpenWrt 25.12, little-endian MIPS (MT7621)
+HAPP_HELPER_OUTPUT="$PWD/dist/hpwnr-mipsel_24kc" \
+  sh scripts/build-packages.sh 25.12.6 ramips/mt7621 mipsel_24kc apk
+```
+
+For OpenWrt 24.10, use `24.10.8` and `ipk` instead. The script verifies the SDK and pinned `hpwnr` source, builds using the target SDK's musl toolchain, and saves the helper separately from the packages. Copy only the binary matching your router to `/tmp/hpwnr`, then run on the router:
+
+```sh
+cp /tmp/hpwnr /usr/bin/hpwnr
+chmod 755 /usr/bin/hpwnr
+/etc/init.d/happ-proxy restart
+```
 
 ## Connect a client
 
@@ -166,7 +195,7 @@ logread -e happ-proxy
 
 | Symptom | Check |
 | --- | --- |
-| Daemon is stopped or LuCI says `hpwnr` is missing | Run `/usr/share/happ-proxy/install-hpwnr`, restart the service, and check `logread -e happ-proxy`. |
+| Daemon is stopped or LuCI says `hpwnr` is missing | [Install the full helper for your architecture](#install-the-helper), restart the service, and check `logread -e happ-proxy`. |
 | “No usable servers” or “App not supported” | Check subscription expiry, device registration, router HWID, and any User-Agent requirement with the provider. Placeholder responses do not replace the cache. |
 | HTTP 502 | Check **Last error** in LuCI. There may be no usable cache, or the requested conversion may have failed. Try Raw to distinguish a conversion error from a fetch error. |
 | Old nodes are still returned | An unsuccessful refresh preserves the last good response. When serving an expired cache after a failed refresh, the endpoint adds `X-Happ-Cache: stale` and reports the original fetch time in `X-Happ-Fetched-At`. |
@@ -233,7 +262,7 @@ To build locally on x86-64 Linux with Go and the [OpenWrt SDK prerequisites](htt
 HAPP_VERSION=1.2.3 sh scripts/build-packages.sh 25.12.6 mediatek/filogic aarch64_cortex-a53 apk
 ```
 
-The script verifies the matching official SDK against OpenWrt's published checksum and writes native packages under `dist/`. It can reuse a local SDK archive via `SDK_CACHE_DIR`. The target list lives in `openwrt/targets.json`. CI also runs the daemon and helper end to end on 32-bit x86, and under QEMU for Cortex-A9, ARMv5 and RISC-V. The RISC-V helper uses OpenWrt's musl loader and `libgcc`.
+The script verifies the matching official SDK against OpenWrt's published checksum and writes native packages under `dist/`. It can reuse a local SDK archive via `SDK_CACHE_DIR`. The target list lives in `openwrt/targets.json`. CI runs the daemon and helper end to end on 32-bit x86 and under QEMU for selected ARM targets, RISC-V, MIPS, and MIPSEL. RISC-V and the locally built MIPS helpers use OpenWrt's musl loader and `libgcc`. CI does not publish the third-party helper binaries.
 
 The old unpack-and-run installer is available in earlier releases; prefer native packages on supported systems.
 

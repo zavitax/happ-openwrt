@@ -23,9 +23,14 @@ case "${architecture:-$(uname -m)}" in
 		ASSET=hpwnr-linux-armv7
 		HASH=eef71dba3c74396d38e778bc2df6a5216e25d25fc5ebe13ad129b59e965dc1c3
 		;;
-	arm_xscale|armv5*)
+	arm_xscale|armv5*|arm_arm1176jzf-s_vfp|armv6*)
+		# This full, statically linked ARMv5 binary also runs on ARMv6.
 		ASSET=hpwnr-linux-armv5
 		HASH=de71f191bb8aedf6030a94d052cbc88dac2ab316d5148415a2f8196cdf755211
+		;;
+	mips_24kc|mipsel_24kc|mips|mipsel)
+		echo "No upstream hpwnr binary for this target. Build it on Linux using the SDK instructions in the happ-openwrt README, then copy it to $DEST." >&2
+		exit 1
 		;;
 	riscv64|riscv64_generic|riscv64_riscv64)
 		ASSET=hpwnr-linux-riscv64
@@ -37,7 +42,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/happ-hpwnr.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 download() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fLsS --connect-timeout 15 --max-time 120 --retry 2 "$1" -o "$2"
+		curl -fLsS --connect-timeout 15 --max-time 120 --retry 2 --retry-all-errors "$1" -o "$2"
 	elif command -v uclient-fetch >/dev/null 2>&1; then
 		uclient-fetch -q -T 120 -O "$2" "$1"
 	else

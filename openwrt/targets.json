@@ -13,7 +13,10 @@
     { "target": "ipq40xx/generic", "arch": "arm_cortex-a7_neon-vfpv4" },
     { "target": "ipq806x/generic", "arch": "arm_cortex-a15_neon-vfpv4" },
     { "target": "mvebu/cortexa9", "arch": "arm_cortex-a9_vfpv3-d16" },
+    { "target": "bcm27xx/bcm2708", "arch": "arm_arm1176jzf-s_vfp" },
     { "target": "kirkwood/generic", "arch": "arm_xscale" },
+    { "target": "ath79/generic", "arch": "mips_24kc" },
+    { "target": "ramips/mt7621", "arch": "mipsel_24kc" },
     { "target": "starfive/generic", "arch": { "25.12.6": "riscv64_generic", "24.10.8": "riscv64_riscv64" } }
   ]
 }

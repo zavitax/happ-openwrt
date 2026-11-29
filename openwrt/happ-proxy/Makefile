@@ -11,8 +11,10 @@ happ_go_arch_arm := arm
 happ_go_arch_x86_64 := amd64
 happ_go_arch_i386 := 386
 happ_go_arch_riscv64 := riscv64
+happ_go_arch_mips := mips
+happ_go_arch_mipsel := mipsle
 HAPP_GO_ARCH := $(happ_go_arch_$(ARCH))
-HAPP_GO_ARM := $(if $(filter arm_xscale,$(ARCH_PACKAGES)),5,7)
+HAPP_GO_ARM := $(if $(filter arm_xscale,$(ARCH_PACKAGES)),5,$(if $(filter arm_arm1176jzf-s_vfp,$(ARCH_PACKAGES)),6,7))
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -20,7 +22,7 @@ define Package/happ-proxy
   SECTION:=net
   CATEGORY:=Network
   TITLE:=HAPP LAN and localhost subscription proxy
-  DEPENDS:=@(aarch64||x86_64||i386||arm||riscv64) +ca-bundle +ucode +ucode-mod-uci +ucode-mod-ubus +rpcd +jsonfilter +jshn +uclient-fetch +riscv64:libgcc
+  DEPENDS:=@(aarch64||x86_64||i386||arm||riscv64||mips||mipsel) +ca-bundle +ucode +ucode-mod-uci +ucode-mod-ubus +rpcd +jsonfilter +jshn +uclient-fetch +(riscv64||mips||mipsel):libgcc
 endef
 
 define Package/happ-proxy/description
@@ -45,6 +47,7 @@ define Build/Compile
 	cd $(PKG_BUILD_DIR) && \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$(HAPP_GO_ARCH) \
 		$(if $(filter arm,$(ARCH)),GOARM=$(HAPP_GO_ARM)) \
+		$(if $(filter mips mipsel,$(ARCH)),GOMIPS=softfloat) \
 		$(if $(filter i386,$(ARCH)),GO386=sse2) GOTOOLCHAIN=local \
 		go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$(PKG_VERSION)" \
 		-o happ-proxy ./cmd/happ-proxy

@@ -67,8 +67,13 @@ jobs:
           PACKAGE_ARCH: ${{ matrix.arch }}
         run: |
           case "$PACKAGE_FORMAT:$PACKAGE_ARCH" in
-            apk:arm_xscale|apk:arm_cortex-a9_vfpv3-d16|apk:riscv64_generic)
+            apk:arm_xscale|apk:arm_cortex-a9_vfpv3-d16|apk:arm_arm1176jzf-s_vfp|apk:riscv64_generic)
               sudo apt-get install -y qemu-user
+              export HAPP_ARCH_SMOKE=1
+              ;;
+            *:mips_24kc|*:mipsel_24kc)
+              sudo apt-get install -y qemu-user
+              rustup toolchain install nightly-2026-11-12 --profile minimal --component rust-src --no-self-update
               export HAPP_ARCH_SMOKE=1
               ;;
             apk:i386_pentium4)

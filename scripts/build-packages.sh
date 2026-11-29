@@ -15,12 +15,18 @@ export HAPP_VERSION="$version"
 export HAPP_SOURCE_DIR
 HAPP_SOURCE_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 out="$HAPP_SOURCE_DIR/dist/openwrt-$release-$arch-$version"
+helper_output="${HAPP_HELPER_OUTPUT:-}"
+if [ -n "$helper_output" ]; then
+	case "$arch" in mips_24kc|mipsel_24kc) ;; *) echo "HAPP_HELPER_OUTPUT applies only to MIPS builds" >&2; exit 2 ;; esac
+	helper_output="$(realpath -m "$helper_output")"
+	mkdir -p "$(dirname "$helper_output")"
+fi
 mkdir -p "$HAPP_SOURCE_DIR/temp" "$out"
 work="$(mktemp -d "${SDK_WORK_PARENT:-$HAPP_SOURCE_DIR/temp}/sdk.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 base="https://downloads.openwrt.org/releases/$release/targets/$target"
-fetch() { curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --connect-timeout 20 --max-time 240 "$@"; }
+fetch() { curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --retry-all-errors --connect-timeout 20 --max-time 240 "$@"; }
 fetch "$base/sha256sums" -o checksums
 sdk_prefix="*openwrt-sdk-$release-$(printf '%s' "$target" | tr / -)_"
 awk -v prefix="$sdk_prefix" 'index($2, prefix) == 1 && $2 ~ /Linux-x86_64\.tar\.(zst|xz)$/ {print}' checksums > sdk.sha256
@@ -62,14 +68,32 @@ for package in happ-proxy luci-app-happ-proxy; do
 	[ -f "$src" ] || { echo "SDK did not produce $filename" >&2; exit 1; }
 	cp "$src" "$out/"
 done
+helper=
+case "$arch" in
+	mips_24kc|mipsel_24kc)
+		if [ "${HAPP_ARCH_SMOKE:-0}" = 1 ] || [ -n "$helper_output" ]; then
+			helper="$work/hpwnr"
+			sh "$HAPP_SOURCE_DIR/scripts/build-hpwnr-mips.sh" "$PWD" "$arch" "$helper"
+		fi
+		;;
+esac
 if [ "${HAPP_ARCH_SMOKE:-0}" = 1 ]; then
 	daemon="$(find staging_dir/target-* -path '*/usr/bin/happ-proxy' -type f)"
 	[ -x "$daemon" ] || { echo "Could not find the staged daemon" >&2; exit 1; }
 	sysroot=
 	case "$arch" in
 		riscv64_*) sysroot="$(find "$PWD"/staging_dir/toolchain-* -path '*/lib/ld-musl-riscv64.so.1' -print | sed 's|/lib/ld-musl-riscv64\.so\.1$||')" ;;
+		mips_24kc|mipsel_24kc)
+			loader="$(find "$PWD"/staging_dir/toolchain-* -path '*/lib/ld-musl-mips*.so.1' -print)"
+			[ -r "$loader" ] || { echo "Could not find the SDK's MIPS musl loader" >&2; exit 1; }
+			sysroot="$(dirname "$(dirname "$loader")")"
+			;;
 	esac
-	sh "$HAPP_SOURCE_DIR/scripts/smoke-test-architecture.sh" "$arch" "$PWD/$daemon" "$sysroot"
+	sh "$HAPP_SOURCE_DIR/scripts/smoke-test-architecture.sh" "$arch" "$PWD/$daemon" "$sysroot" "$helper"
+fi
+if [ -n "$helper_output" ]; then
+	install -m 0755 "$helper" "$helper_output"
+	echo "Helper for personal installation: $helper_output"
 fi
 ( cd "$out" && sha256sum *."$extension" > SHA256SUMS.txt )
 echo "Packages: $out"

@@ -56,8 +56,9 @@ jobs:
           cache: false
       - name: Install SDK prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential bison flex gawk gettext libncurses-dev libssl-dev python3-setuptools rsync unzip xsltproc zstd
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            build-essential bison flex gawk gettext libncurses-dev libssl-dev python3-setuptools rsync unzip zstd
       - name: Build native packages
         env:
           HAPP_VERSION: ${{ needs.version.outputs.package_version }}
@@ -68,11 +69,11 @@ jobs:
         run: |
           case "$PACKAGE_FORMAT:$PACKAGE_ARCH" in
             apk:arm_xscale|apk:arm_cortex-a9_vfpv3-d16|apk:arm_arm1176jzf-s_vfp|apk:riscv64_generic)
-              sudo apt-get install -y qemu-user
+              sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends qemu-user
               export HAPP_ARCH_SMOKE=1
               ;;
             *:mips_24kc|*:mipsel_24kc)
-              sudo apt-get install -y qemu-user
+              sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends qemu-user
               rustup toolchain install nightly-2026-11-12 --profile minimal --component rust-src --no-self-update
               export HAPP_ARCH_SMOKE=1
               ;;

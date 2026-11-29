@@ -1,4 +1,4 @@
-# happ-openwrt — HAPP subscriptions for OpenWrt
+# happ-openwrt — Encrypted HAPP subscriptions for OpenWrt
 
 **Use HAPP subscription links in Re:HomeProxy, sing-box-extended, and other router-side clients.** `happ-proxy` takes a provider's encrypted `happ://crypt…` link or ordinary `https://` subscription URL and serves the resulting node list at a stable local URL. Add, edit, and refresh subscriptions through LuCI.
 

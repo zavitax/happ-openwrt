@@ -1,41 +1,22 @@
-# HAPP subscriptions for OpenWrt
+# happ-openwrt — HAPP subscriptions for OpenWrt
 
-A LAN/localhost HTTP subscription proxy and LuCI application. Store encrypted HAPP links or ordinary HTTPS subscription URLs, then give proxy managers stable subscription URLs.
+**Use HAPP subscription links in Re:HomeProxy, sing-box-extended, and other router-side clients.** `happ-proxy` takes a provider's encrypted `happ://crypt…` link or ordinary `https://` subscription URL and serves the resulting node list at a stable local URL. Add, edit, and refresh subscriptions through LuCI.
 
-Target: **OpenWrt on ARM64, ARMv7, ARMv5, 64-bit and 32-bit x86, and RISC-V 64**. The Go service is statically linked with `CGO_ENABLED=0`; it does not require glibc.
+This project is a **subscription adapter**, not a VPN client or provider. It does not tunnel traffic, configure router routing, or supply VPN accounts. You need a subscription you're authorized to use and a separate client to connect to its nodes. The provider may still enforce device registration or limits.
 
-## How it works
+## Quick start
 
-```text
-/etc/config/happ                  /etc/machine-id
-HAPP links / HTTPS URLs               HWID
-          \                            /
-           happ-proxy → hpwnr → provider
-                        decrypt + fetch
-                            |
-                   validated last-good cache
-                            |
-             http://127.0.0.1:8089/sub/<id>
-                            |
-                  router-side proxy manager
-```
+1. [Install the daemon and LuCI packages](#install-on-the-router) for your router and run the supplied `hpwnr` installer once.
+2. Open **LuCI → Services → HAPP Subscriptions**. Click **Add**, give the entry a name, and paste the provider URL into **Source subscription URL**. Turn on **Enabled**, then **Save & Apply**.
+3. Check **Subscription status** for a successful fetch. **Refresh** queues a new fetch; the status updates when it finishes.
+4. Click **Subscription links** beside the entry. Copy the **Localhost** URL if the consuming client runs on this router, or the **LAN** URL for a client on another trusted LAN device.
+5. Import that URL in your client and select a working node. Start with [Raw for Re:HomeProxy](#rehomeproxy) or [sing-box configuration for sing-box-extended](#sing-box-extended).
 
-- **[hpwnr](https://github.com/Omegaplexx/hpwnr)** handles HAPP URL cryptography, HTTP fetching, encrypted response bodies and optional conversion. No HAPP cryptography or embedded keys are reimplemented here.
-- **LuCI → Services → HAPP Subscriptions** manages the service, boot startup, source URLs, refreshes and matching localhost/LAN URLs. Source URLs are edited in the Edit dialog. The table shows a width-limited URL preview with ellipsis. **Subscription links**, available in both the table and Edit, opens a separate popup containing the full localhost and LAN endpoints without discarding unsaved edits.
-- **UCI file:** `/etc/config/happ`, mode `0600`. Each subscription has a stable section ID and optional User-Agent override.
-- **HWID:** trimmed contents of `/etc/machine-id`. Installation creates it **only if it does not exist**, using:
-
-  ```sh
-  cat /proc/sys/kernel/random/uuid > /etc/machine-id
-  ```
-
-  An existing file is preserved. An empty/invalid existing file is reported as an error. Provider registration and device limits still determine whether that identifier is accepted.
-- **Cache:** `/var/cache/happ-proxy`, normally RAM-backed on OpenWrt. A failed fetch or dummy “App not supported” response preserves the last successful response. Cached credentials are stored with restrictive permissions. Rebooting a typical OpenWrt router clears this RAM cache; the source URLs and machine ID persist.
-- Encrypted inputs are stored as encrypted links; HTTPS inputs are stored as provided. No additional decrypted source URL file is written. hpwnr receives the source URL as an argument; privileged process inspection can see arguments.
+For example, a subscription with ID `provider1` is available on the router at `http://127.0.0.1:8089/sub/provider1`. Copy the actual URL from LuCI: entries created there typically have an ID like `cfg…`. The Localhost URL remains valid if the router's LAN address changes.
 
 ## Install on the router
 
-Download the matching bundle from [Releases](https://github.com/zavitax/happ-openwrt/releases), or use a build under **Actions → OpenWrt packages**. The repository is private; download the bundle on your workstation and copy it to the router. Each bundle contains the daemon package, the LuCI package, and their SHA-256 checksums.
+Check your router's OpenWrt version and package architecture, then download the matching native bundle from [Releases](https://github.com/zavitax/happ-openwrt/releases). If a native release isn't available, open a successful [OpenWrt packages](https://github.com/zavitax/happ-openwrt/actions/workflows/openwrt-packages.yml) run and download the matching artifact. Unzip the GitHub Actions artifact on your workstation first. Each `.tar.gz` bundle contains the daemon package, the LuCI package, and their SHA-256 checksums.
 
 | OpenWrt series | Package format | Check package architecture with |
 | --- | --- | --- |
@@ -56,9 +37,18 @@ Download the matching bundle from [Releases](https://github.com/zavitax/happ-ope
 | `arm_xscale` | Marvell Kirkwood (ARMv5 soft-float); check free flash and RAM |
 | `riscv64_riscv64` (24.10), `riscv64_generic` (25.12) | StarFive VisionFive 2 |
 
-MIPS, MIPSEL and ARMv6 are not currently packaged: upstream does not publish a full `hpwnr` build for them.
+MIPS, MIPSEL, and ARMv6 aren't in the package matrix. The upstream full ARMv5 helper passed our tests on an emulated ARMv6 CPU, but there is not yet an ARMv6 package. MIPS and MIPSEL still need separately built and tested full helpers.
 
-Extract the archive into an empty directory and run `sha256sum -c SHA256SUMS.txt` there before installing. Back up `/etc/config/happ` first if migrating from the old tarball installer.
+Copy the `.tar.gz` to the router and extract it into an empty directory. For example, when installing a release tagged `v1.2.3` on a Cudy TR3000 running OpenWrt 25.12:
+
+```sh
+mkdir -p /tmp/happ-install
+cd /tmp/happ-install
+tar -xzf /tmp/happ-openwrt-v1.2.3-openwrt-25.12.6-aarch64_cortex-a53.tar.gz
+sha256sum -c SHA256SUMS.txt
+```
+
+Use your actual downloaded filename. Stop if checksum verification fails. Back up `/etc/config/happ` first if migrating from the old unpack-and-run installer.
 
 ```sh
 # OpenWrt 25.12
@@ -78,55 +68,19 @@ The APKs are not signed by the OpenWrt project; `--allow-untrusted` is scoped to
 
 This installs the full **hpwnr v1.0.3** from its upstream release and verifies a pinned SHA-256. The native packages do not redistribute the helper or download it automatically during installation.
 
-Open **Services → HAPP Subscriptions**, add an entry, open **Edit** to enter its encrypted HAPP link or `https://` source URL, then **Save & Apply**. **Subscription links** displays raw, URI and sing-box endpoints for localhost and each LAN listening address. “Refresh” queues a fetch and status updates automatically.
+## Connect a client
 
-## Subscription endpoints
+### Re:HomeProxy
 
-| URL | Response |
-| --- | --- |
-| `/sub/<id>` | Original decrypted provider payload; default and highest fidelity |
-| `/sub/<id>?format=uri` | hpwnr-converted share links |
-| `/sub/<id>?format=singbox` | hpwnr-converted sing-box JSON |
-| `/healthz` | Process liveness, not upstream connectivity |
-| `/status` | Cache status, node occurrence counts, current HWID |
-| `POST /refresh?id=<id>` | Queue an immediate refresh; errors appear in status |
+1. In **Services → Re:HomeProxy → Node Settings → Subscriptions**, add the **Localhost → Raw provider configuration** URL from HAPP Subscriptions. For example: `http://127.0.0.1:8089/sub/provider1`.
+2. Save the subscription settings and click **Update nodes from subscriptions**. Leave **Update via proxy** off for the localhost feed.
+3. In **Client Settings → Routing Settings**, choose an imported **Main node**, then **Save & Apply**. Importing a subscription does not start routing through it.
 
-By default on OpenWrt, the service binds **127.0.0.1 plus every IPv4/IPv6 address on the networks in the `lan` firewall zone**. It binds specific addresses, not `0.0.0.0` or `::`, so WAN addresses are excluded. The `lan_interfaces` UCI list optionally overrides logical interface selection. Set `listen_lan` to `0` for localhost only. Interface events and network/firewall configuration changes reload the listeners.
+Re:HomeProxy `2026.06.29-r1` can import raw Xray subscription JSON. An imported profile called “Auto” can still be a single node; choose **URLTest** and configure its node pool separately if you want automatic selection.
 
-For example, a LAN client can use `http://192.168.1.1:8089/sub/provider1`, while a router-side client can use `http://127.0.0.1:8089/sub/provider1`. IPv6 URLs use brackets, e.g. `http://[fd00::1]:8089/sub/provider1`. Link-local IPv6 addresses are bound but omitted from the displayed URL list because their interface zone is client-specific.
+### sing-box-extended
 
-Subscription and health endpoints are available on LAN. **`/status` and `/refresh` remain localhost-only**, checking the connecting peer as well as Host. LuCI uses authenticated `rpcd` calls for these operations. No CORS headers are enabled; Host/Origin values must match a listening address. LAN subscription URLs are intended for trusted LAN clients.
-
-### Example configuration
-
-```uci
-config settings 'main'
-    option port '8089'
-    option listen_lan '1'
-    option user_agent 'Happ/4.8.3'
-    option ttl_seconds '3600'
-    option timeout_seconds '60'
-
-config subscription 'provider1'
-    option name 'My provider'
-    option enabled '1'
-    option url 'happ://crypt4/REPLACE_WITH_ENCRYPTED_PAYLOAD'
-```
-
-Its URL is `http://127.0.0.1:8089/sub/provider1`. UI-created sections use UCI-generated IDs such as `cfg...`, displayed in their URLs. Rename the display name freely; deleting/recreating a section changes its URL.
-
-The source `url` may also be an ordinary HTTPS subscription, for example `https://provider.example/sub/token`. It uses the same User-Agent, HWID, fetching and conversion pipeline.
-
-After CLI edits:
-
-```sh
-uci commit happ
-/etc/init.d/happ-proxy restart
-```
-
-### sing-box-extended integration
-
-A provider returning Xray JSON needs conversion before sing-box-extended's subscription parser can consume it:
+For an Xray subscription, use **Localhost → sing-box configuration**. In versions of sing-box-extended that support remote outbound providers, add a provider like this:
 
 ```json
 {
@@ -142,13 +96,62 @@ A provider returning Xray JSON needs conversion before sing-box-extended's subsc
 }
 ```
 
-This is a configuration fragment; your main configuration must define the `direct` outbound and a selector/urltest using this provider.
+This is a fragment, not a complete configuration. Define the `direct` outbound and reference this provider from a selector or URLTest group. Conversion is **not lossless**: Xray-specific options such as `finalmask`, advanced XHTTP settings, proxy chains, and provider routing may not translate. Check the converted configuration against your core and test the nodes you intend to use.
 
-**Conversion is not a lossless Xray-to-sing-box translation.** hpwnr can skip unsupported outbounds/settings. In particular, advanced XHTTP options, Xray `finalmask`, chains and provider routing require checking with your exact sing-box-extended version. The raw endpoint preserves the complete source configuration. The UI counts raw proxy outbound occurrences, including repetitions inside automatic-selection profiles; counts are not unique endpoints or connectivity tests.
+## Endpoints and security
 
-Upstream hpwnr controls HTTP headers/transport and body decryption. This wrapper validates usable-node content rather than trusting hpwnr's exit status alone. It does not forward provider response headers such as traffic quota/expiry, because hpwnr's CLI does not expose them.
+| Endpoint | What it returns | Access |
+| --- | --- | --- |
+| `/sub/<id>` | Original provider payload after decryption, if needed | Localhost and enabled LAN addresses |
+| `/sub/<id>?format=uri` | Share links, when `hpwnr` can convert the payload | Same |
+| `/sub/<id>?format=singbox` | sing-box JSON, when `hpwnr` can convert the payload | Same |
+| `/healthz` | Daemon liveness, not provider or VPN connectivity | Same |
+| `/status` | Fetch and cache status, node counts, and HWID | Localhost only |
+| `POST /refresh?id=<id>` | Queue a refresh | Localhost only |
 
-## Operations
+The default port is `8089`. The service binds to `127.0.0.1` and the addresses of interfaces in the OpenWrt `lan` firewall zone by default, not to a wildcard address. Set **Listen on LAN addresses** off if only router-side clients need access. If you set **LAN interfaces**, it overrides the default zone selection.
+
+**LAN subscription URLs serve credentials over unauthenticated HTTP.** Use them only on a trusted LAN. Do not forward port `8089` from the WAN or publish the URLs. LuCI uses authenticated RPC calls for service controls; `/status` and `/refresh` are not exposed to LAN clients.
+
+## How it works
+
+```text
+Provider URL → hpwnr (decrypt/fetch using router HWID)
+             → validate and cache → local subscription URL → VPN client
+```
+
+- The daemon handles fetching on a schedule, validates that the response contains usable-looking nodes, and preserves the last successful payload after a failed refresh. The displayed count is **node occurrences**, not unique servers or working connections. The daemon does not forward provider metadata such as quota and expiry.
+- Source URLs live in `/etc/config/happ` with mode `0600`. Encrypted links stay encrypted in that file; plain HTTPS links are stored as provided. The service does not save a separate decrypted source URL.
+- The HWID is read from `/etc/machine-id`. Installation preserves an existing file or creates one from `/proc/sys/kernel/random/uuid` if absent. Do not regenerate an existing ID to troubleshoot; it can be tied to a registered device.
+- Cache files are under `/var/cache/happ-proxy`, normally RAM-backed on OpenWrt. A service restart can reuse the cache, but it typically does not survive a router reboot.
+
+### Configure without LuCI
+
+Example `/etc/config/happ`:
+
+```uci
+config settings 'main'
+    option port '8089'
+    option listen_lan '1'
+    option user_agent 'Happ/4.8.3'
+    option ttl_seconds '3600'
+    option timeout_seconds '60'
+
+config subscription 'provider1'
+    option name 'My provider'
+    option enabled '1'
+    option url 'happ://crypt4/REPLACE_WITH_ENCRYPTED_PAYLOAD'
+```
+
+The section name `provider1` determines the local URL. Renaming the display `name` does not change it. The source can also be an ordinary `https://` URL, such as `https://provider.example/sub/token`.
+
+If using `uci set`, run `uci commit happ` to save the changes. After editing, restart the service:
+
+```sh
+/etc/init.d/happ-proxy restart
+```
+
+## Troubleshooting
 
 ```sh
 /etc/init.d/happ-proxy start
@@ -161,9 +164,17 @@ happ-proxy ctl refresh provider1
 logread -e happ-proxy
 ```
 
-Configuration changes restart the service through a `procd` UCI reload trigger. Provider failures do not replace good cache entries. Stale responses carry `X-Happ-Cache: stale`, a Warning header and their original `X-Happ-Fetched-At` time. If there is no good cache, fetching returns HTTP 502.
+| Symptom | Check |
+| --- | --- |
+| Daemon is stopped or LuCI says `hpwnr` is missing | Run `/usr/share/happ-proxy/install-hpwnr`, restart the service, and check `logread -e happ-proxy`. |
+| “No usable servers” or “App not supported” | Check subscription expiry, device registration, router HWID, and any User-Agent requirement with the provider. Placeholder responses do not replace the cache. |
+| HTTP 502 | Check **Last error** in LuCI. There may be no usable cache, or the requested conversion may have failed. Try Raw to distinguish a conversion error from a fetch error. |
+| Old nodes are still returned | An unsuccessful refresh preserves the last good response. When serving an expired cache after a failed refresh, the endpoint adds `X-Happ-Cache: stale` and reports the original fetch time in `X-Happ-Fetched-At`. |
+| Client can't open a localhost URL | `127.0.0.1` addresses the device making the request. Use it from the router; use the LAN URL from another device. |
+| Node list loads but the VPN doesn't work | Verify the client selected a node and supports its protocol and transport. Subscription retrieval does not test VPN connectivity. |
+| Fetch works only when a VPN is already up | The router needs an independent path to the provider to bootstrap that VPN after a reboot. A RAM-backed cache won't solve this across reboots. |
 
-An upstream network path must be available for refresh. A circular dependency where the only working VPN itself needs a fresh subscription cannot bootstrap without a usable cache or independent route.
+When sharing diagnostics, redact source URLs, node credentials, and HWIDs.
 
 ## Build and test
 
